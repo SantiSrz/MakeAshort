@@ -13,10 +13,10 @@ contract the whole pipeline depends on:
     }
 
 Invariants the consumers rely on (clip cutting, karaoke subtitles, Remotion):
-  - word["word"] carries a LEADING SPACE on true word starts; continuation
+- word["word"] carries a LEADING SPACE on true word starts; continuation
     fragments are merged into their base word (merge_continuation_words).
-  - all numerics are native Python floats (json.dump of the transcript).
-  - words sorted by start, segments chronological, absolute file timestamps.
+- all numerics are native Python floats (json.dump of the transcript).
+- words sorted by start, segments chronological, absolute file timestamps.
 
 TRANSCRIBE_BACKEND env: "whisper" (default) | "parakeet".
 The parakeet path falls back to whisper automatically when the model errors,
@@ -25,6 +25,7 @@ supported European languages (e.g. Japanese/Chinese/Arabic uploads).
 GPU whisper in turn falls back to CPU whisper on CUDA errors (VRAM is shared
 with other models on the host, so loads can OOM under load).
 """
+from contextlib import contextmanager
 import os
 import re
 import subprocess
@@ -280,18 +281,24 @@ def whisper_cpu_threads():
     return n if n > 0 else max(1, min(8, os.cpu_count() or 1))
 
 
-from contextlib import contextmanager
+def _hf_downloads_allowed() -> bool:
+    val = os.environ.get("HF_HUB_OFFLINE", "").strip().lower()
+    return val in ("0", "false", "no", "off")
 
 
 @contextmanager
 def _hf_offline():
-    """Temporarily force HuggingFace Hub offline mode (env + cached constant).
+    """Temporarily force HuggingFace Hub offline mode unless disabled via env.
 
     huggingface_hub evaluates ``HF_HUB_OFFLINE`` into ``constants.HF_HUB_OFFLINE``
     at import time, so setting only ``os.environ`` after an earlier import has
     no effect. Patching both avoids per-file ETag round-trips on cached models
     without changing any model constructor signature.
     """
+    if _hf_downloads_allowed():
+        yield
+        return
+
     prev_env = os.environ.get("HF_HUB_OFFLINE")
     os.environ["HF_HUB_OFFLINE"] = "1"
     hfc = sys.modules.get("huggingface_hub.constants")
